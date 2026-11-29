@@ -153,6 +153,19 @@ export class UserService {
             await user.save();
 
             logger.info('Email verified successfully', { userId: user._id });
+
+            // Dispatch email verified confirmation notification
+            if (this.emailService && typeof this.emailService.sendEmailVerifiedNotification === 'function') {
+                const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ') || 'User';
+                await this.emailService.sendEmailVerifiedNotification(user.email, {
+                    name: fullName,
+                    firstName: user.firstName,
+                    time: new Date(),
+                }).catch(err => {
+                    logger.warn('Failed to send email verified notification email', { error: err.message });
+                });
+            }
+
             return user;
         } catch (error) {
             logger.error('Error in verifyEmail', { error: error.message });
@@ -178,7 +191,11 @@ export class UserService {
 
             // Dispatch password reset email
             if (this.emailService) {
-                await this.emailService.sendPasswordReset(user.email, resetToken).catch(err => {
+                const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ') || 'User';
+                await this.emailService.sendPasswordReset(user.email, resetToken, {
+                    name: fullName,
+                    firstName: user.firstName,
+                }).catch(err => {
                     logger.error('Failed to send password reset email', { error: err.message });
                 });
             } else {
@@ -214,6 +231,19 @@ export class UserService {
             await user.save();
 
             logger.info('Password reset successful', { userId: user._id });
+
+            // Dispatch password changed security notification email (notification only, no token)
+            if (this.emailService && typeof this.emailService.sendPasswordChangedNotification === 'function') {
+                const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ') || 'User';
+                await this.emailService.sendPasswordChangedNotification(user.email, {
+                    name: fullName,
+                    firstName: user.firstName,
+                    time: new Date(),
+                }).catch(err => {
+                    logger.warn('Failed to send password changed notification email', { error: err.message });
+                });
+            }
+
             return true;
         } catch (error) {
             logger.error('Error in resetPassword', { error: error.message });

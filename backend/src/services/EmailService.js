@@ -190,11 +190,25 @@ export class EmailService {
         return this.sendMail({ to: email, subject, text, html });
     }
 
-    async sendPasswordReset(email, token) {
+    async sendPasswordReset(emailOrOptions, maybeToken, maybeOptions = {}) {
+        let email = emailOrOptions;
+        let token = maybeToken;
+        let options = maybeOptions;
+        if (typeof emailOrOptions === 'object' && emailOrOptions !== null) {
+            email = emailOrOptions.email || emailOrOptions.to;
+            token = emailOrOptions.token || maybeToken;
+            options = emailOrOptions;
+        }
+        token = token || '';
+
+        const name = options?.name || options?.firstName || '';
+        const greeting = name ? `Hello ${escapeHtml(name)},` : 'Hello,';
+        const plainGreeting = name ? `Hello ${name},` : 'Hello,';
+
         const resetUrl = `${this.frontendUrl}/reset-password?token=${encodeURIComponent(token)}`;
         const subject = 'Reset your Global Fit Ulttra password';
         const text = [
-            'Hello,',
+            plainGreeting,
             '',
             'We received a request to reset your password for your Global Fit Ulttra account.',
             '',
@@ -205,12 +219,100 @@ export class EmailService {
             'If you did not request this, please ignore this email — your password will not be changed.',
         ].join('\n');
         const html = `
-<div style="font-family:sans-serif;max-width:600px;margin:0 auto">
-  <h2>Reset your password</h2>
-  <p>Click the button below to set a new password for your Global Fit Ulttra account:</p>
-  <p><a href="${resetUrl}" style="background:#dc2626;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;display:inline-block">Reset Password</a></p>
-  <p style="color:#666;font-size:13px">Or copy this link: <a href="${resetUrl}">${resetUrl}</a></p>
-  <p style="color:#666;font-size:13px">This link is valid for 1 hour. If you did not request this, ignore this email.</p>
+<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:8px">
+  <h2 style="color:#1e293b;margin-top:0;margin-bottom:16px">Reset your password</h2>
+  <p style="color:#334155;font-size:15px;line-height:1.5">${greeting}</p>
+  <p style="color:#334155;font-size:15px;line-height:1.5">We received a request to reset your password for your Global Fit Ulttra account. Click the button below to set a new password:</p>
+  <div style="margin:20px 0">
+    <a href="${resetUrl}" style="background:#dc2626;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;display:inline-block;font-weight:600">Reset Password</a>
+  </div>
+  <p style="color:#666;font-size:13px;line-height:1.5">Or copy this link: <a href="${resetUrl}" style="color:#2563eb;word-break:break-all">${resetUrl}</a></p>
+  <p style="color:#666;font-size:13px;line-height:1.5">This link is valid for 1 hour. If you did not request this, ignore this email.</p>
+  <hr style="margin:24px 0;border:none;border-top:1px solid #e2e8f0">
+  <p style="color:#94a3b8;font-size:12px;margin:0">Global Fit Ulttra Security Team</p>
+</div>`;
+
+        return this.sendMail({ to: email, subject, text, html });
+    }
+
+    /**
+     * Send password changed confirmation security alert (no login token)
+     */
+    async sendPasswordChangedNotification(email, details = {}) {
+        const name = details.name || details.firstName || 'there';
+        const time = details.time ? new Date(details.time).toUTCString() : new Date().toUTCString();
+        const ip = details.ipAddress || details.clientIp || 'Unknown IP';
+        const device = details.device || details.userAgent || 'Unknown device';
+
+        const safeName = escapeHtml(name);
+        const safeTime = escapeHtml(time);
+        const safeIp = escapeHtml(ip);
+        const safeDevice = escapeHtml(device);
+
+        const subject = 'Security Alert: Your Global Fit Ulttra Password Was Changed';
+        const text = [
+            `Hello ${name},`,
+            '',
+            'Your Global Fit Ulttra account password was successfully changed.',
+            '',
+            `Date & Time: ${time}`,
+            `Device / Browser: ${device}`,
+            `IP Address: ${ip}`,
+            '',
+            'If you made this change, no further action is required.',
+            'If you did not change your password, please contact our security team immediately to protect your account.',
+            '',
+            'Best regards,',
+            'The Global Fit Ulttra Security Team',
+        ].join('\n');
+
+        const html = `
+<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:8px">
+  <h2 style="color:#1e293b;margin-top:0;margin-bottom:16px">Password Changed Successfully</h2>
+  <p style="color:#334155;font-size:15px;line-height:1.5">Hello <strong>${safeName}</strong>,</p>
+  <p style="color:#334155;font-size:15px;line-height:1.5">Your Global Fit Ulttra account password was successfully changed. If you made this change, no further action is required.</p>
+  <div style="background:#f8fafc;padding:16px;border-radius:6px;margin:20px 0;border-left:4px solid #10b981">
+    <p style="margin:4px 0;color:#475569;font-size:14px"><strong>Date &amp; Time:</strong> ${safeTime}</p>
+    <p style="margin:4px 0;color:#475569;font-size:14px"><strong>Device / Browser:</strong> ${safeDevice}</p>
+    <p style="margin:4px 0;color:#475569;font-size:14px"><strong>IP Address:</strong> ${safeIp}</p>
+  </div>
+  <p style="color:#dc2626;font-size:13px;line-height:1.5"><strong>Notice:</strong> If you did NOT initiate this password reset, please contact support immediately.</p>
+  <hr style="margin:24px 0;border:none;border-top:1px solid #e2e8f0">
+  <p style="color:#94a3b8;font-size:12px;margin:0">Global Fit Ulttra Security Team</p>
+</div>`;
+
+        return this.sendMail({ to: email, subject, text, html });
+    }
+
+    /**
+     * Send email verified confirmation (no login token)
+     */
+    async sendEmailVerifiedNotification(email, details = {}) {
+        const name = details.name || details.firstName || 'there';
+        const safeName = escapeHtml(name);
+        const subject = 'Your Global Fit Ulttra Email Address Is Verified';
+        const text = [
+            `Hello ${name},`,
+            '',
+            'Your email address has been successfully verified on Global Fit Ulttra.',
+            '',
+            'You now have full access to your account and platform features.',
+            '',
+            'Best regards,',
+            'The Global Fit Ulttra Team',
+        ].join('\n');
+
+        const html = `
+<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:8px">
+  <h2 style="color:#1e293b;margin-top:0;margin-bottom:16px">Email Verified Successfully</h2>
+  <p style="color:#334155;font-size:15px;line-height:1.5">Hello <strong>${safeName}</strong>,</p>
+  <p style="color:#334155;font-size:15px;line-height:1.5">Your email address has been successfully verified on Global Fit Ulttra.</p>
+  <div style="background:#f8fafc;padding:16px;border-radius:6px;margin:20px 0;border-left:4px solid #10b981">
+    <p style="margin:4px 0;color:#475569;font-size:14px"><strong>Account Email:</strong> ${escapeHtml(email)}</p>
+    <p style="margin:4px 0;color:#475569;font-size:14px"><strong>Status:</strong> Verified</p>
+  </div>
+  <hr style="margin:24px 0;border:none;border-top:1px solid #e2e8f0">
+  <p style="color:#94a3b8;font-size:12px;margin:0">The Global Fit Ulttra Team</p>
 </div>`;
 
         return this.sendMail({ to: email, subject, text, html });

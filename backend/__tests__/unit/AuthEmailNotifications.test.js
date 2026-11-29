@@ -54,6 +54,16 @@ describe('Auth Email Notifications (Register, Login, Logout)', () => {
                 ...mockUser,
                 magicLoginExpires: new Date(Date.now() + 600000),
             }),
+            findByResetToken: jest.fn().mockResolvedValue({
+                ...mockUser,
+                passwordResetExpires: new Date(Date.now() + 3600000),
+            }),
+            findByVerificationToken: jest.fn().mockResolvedValue({
+                ...mockUser,
+                isEmailVerified: false,
+                emailVerificationToken: 'mock_verify_token',
+                emailVerificationExpires: new Date(Date.now() + 3600000),
+            }),
         };
 
         mockEmailService = {
@@ -61,6 +71,9 @@ describe('Auth Email Notifications (Register, Login, Logout)', () => {
             sendRegistrationNotification: jest.fn().mockResolvedValue({ success: true, mode: 'resend' }),
             sendLoginNotification: jest.fn().mockResolvedValue({ success: true, mode: 'resend' }),
             sendLogoutNotification: jest.fn().mockResolvedValue({ success: true, mode: 'resend' }),
+            sendPasswordReset: jest.fn().mockResolvedValue({ success: true, mode: 'resend' }),
+            sendPasswordChangedNotification: jest.fn().mockResolvedValue({ success: true, mode: 'resend' }),
+            sendEmailVerifiedNotification: jest.fn().mockResolvedValue({ success: true, mode: 'resend' }),
         };
 
         userService = new UserService({
@@ -228,5 +241,69 @@ describe('Auth Email Notifications (Register, Login, Logout)', () => {
             message: 'Logged out successfully',
         }));
         expect(mockEmailService.sendLogoutNotification).toHaveBeenCalledTimes(1);
+    });
+
+    test('requestPasswordReset dispatches sendPasswordReset with reset token and user details', async () => {
+        const success = await userService.requestPasswordReset('investor@example.com');
+
+        expect(success).toBe(true);
+        expect(mockEmailService.sendPasswordReset).toHaveBeenCalledTimes(1);
+
+        const [email, token, options] = mockEmailService.sendPasswordReset.mock.calls[0];
+        expect(email).toBe('investor@example.com');
+        expect(typeof token).toBe('string');
+        expect(token.length).toBeGreaterThan(0);
+        expect(options.name).toBe('Alex Morgan');
+        expect(options.firstName).toBe('Alex');
+    });
+
+    test('requestPasswordReset succeeds even if sendPasswordReset throws', async () => {
+        mockEmailService.sendPasswordReset.mockRejectedValueOnce(new Error('Resend rate limited'));
+
+        const success = await userService.requestPasswordReset('investor@example.com');
+        expect(success).toBe(true);
+    });
+
+    test('resetPassword dispatches sendPasswordChangedNotification without tokens', async () => {
+        const success = await userService.resetPassword('valid_reset_token', 'NewSecurePassword123!');
+
+        expect(success).toBe(true);
+        expect(mockEmailService.sendPasswordChangedNotification).toHaveBeenCalledTimes(1);
+
+        const [email, details] = mockEmailService.sendPasswordChangedNotification.mock.calls[0];
+        expect(email).toBe('investor@example.com');
+        expect(details.name).toBe('Alex Morgan');
+        expect(details.firstName).toBe('Alex');
+        expect(details.time).toBeInstanceOf(Date);
+        // Verify NO token was sent in security notification
+        expect(details.token).toBeUndefined();
+    });
+
+    test('resetPassword succeeds even if sendPasswordChangedNotification throws', async () => {
+        mockEmailService.sendPasswordChangedNotification.mockRejectedValueOnce(new Error('Resend outage'));
+
+        const success = await userService.resetPassword('valid_reset_token', 'NewSecurePassword123!');
+        expect(success).toBe(true);
+    });
+
+    test('verifyEmail dispatches sendEmailVerifiedNotification without tokens', async () => {
+        const user = await userService.verifyEmail('mock_verify_token');
+
+        expect(user).toBeDefined();
+        expect(mockEmailService.sendEmailVerifiedNotification).toHaveBeenCalledTimes(1);
+
+        const [email, details] = mockEmailService.sendEmailVerifiedNotification.mock.calls[0];
+        expect(email).toBe('investor@example.com');
+        expect(details.name).toBe('Alex Morgan');
+        expect(details.firstName).toBe('Alex');
+        expect(details.time).toBeInstanceOf(Date);
+        expect(details.token).toBeUndefined();
+    });
+
+    test('verifyEmail succeeds even if sendEmailVerifiedNotification throws', async () => {
+        mockEmailService.sendEmailVerifiedNotification.mockRejectedValueOnce(new Error('Resend timeout'));
+
+        const user = await userService.verifyEmail('mock_verify_token');
+        expect(user).toBeDefined();
     });
 });

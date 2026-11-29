@@ -31,6 +31,7 @@ export const createAuthRoutes = (controller) => {
 
     // Password reset
     router.post('/request-reset', authRateLimiter, validateRequest(requestResetSchema), (req, res, next) => controller.requestReset(req, res, next));
+    router.post('/forgot-password', authRateLimiter, validateRequest(requestResetSchema), (req, res, next) => controller.requestReset(req, res, next));
     router.post('/reset-password', authRateLimiter, validateRequest(resetPasswordSchema), (req, res, next) => controller.resetPassword(req, res, next));
 
     // Multi-factor authentication (requires authentication)

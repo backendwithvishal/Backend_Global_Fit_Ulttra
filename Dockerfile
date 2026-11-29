@@ -1,6 +1,6 @@
 # Global_Fit_Ulttra - Hardened Production Dockerfile
 # Stage 1: Dependency builder
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 COPY backend/package*.json ./

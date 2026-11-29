@@ -16,9 +16,10 @@ export class EmailService {
             this.apiBaseUrl = 'http://localhost:4000/api/v1';
         }
 
-        // Warn at startup if no key is set
-        if (!this.apiKey) {
-            logger.warn('⚠️  RESEND_API_KEY is not set — emails will be logged to console only (dev fallback)');
+        // Warn at startup if no key is set or using placeholder
+        const isPlaceholder = !this.apiKey || this.apiKey.includes('your_api_key') || this.apiKey === 're_your_api_key_here';
+        if (isPlaceholder) {
+            logger.warn('⚠️  RESEND_API_KEY is not set or using placeholder — emails will be logged to console only (dev fallback). Replace RESEND_API_KEY in .env with your real Resend API key to deliver live emails.');
             this.resend = null;
         } else {
             this.resend = new Resend(this.apiKey);
@@ -47,7 +48,9 @@ export class EmailService {
     async sendMail({ to, subject, text, html, cc, bcc, replyTo, reply_to, attachments, headers, tags }) {
         const isDev = config.server?.isDev || config.server?.isTest || process.env.NODE_ENV !== 'production';
 
-        if (!this.resend && this.apiKey) {
+        const isPlaceholder = !this.apiKey || this.apiKey.includes('your_api_key') || this.apiKey === 're_your_api_key_here';
+
+        if (!this.resend && this.apiKey && !isPlaceholder) {
             this.resend = new Resend(this.apiKey);
         }
 

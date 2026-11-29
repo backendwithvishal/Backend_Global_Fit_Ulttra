@@ -133,7 +133,11 @@ export class OrganizationController {
         try {
             const { orgId, userId, memberId } = req.params;
             const actorId = req.user.userId;
-            const targetId = userId || memberId;
+            const targetId = userId || memberId || req.body?.userId || req.body?.memberId || req.body?.email;
+
+            if (!targetId) {
+                return res.status(400).json({ error: 'User ID, Member ID, or Email is required', requestId: req.requestId });
+            }
 
             const org = await this.organizationService.removeMember(orgId, targetId, actorId);
             res.json({

@@ -34,6 +34,7 @@ export const createOrganizationRoutes = (controller) => {
     router.get('/:id', (req, res, next) => controller.getOrg(req, res, next));
 
     // Members
+    router.delete('/:orgId/members', (req, res, next) => controller.removeMember(req, res, next));
     router.delete('/:orgId/members/:userId', (req, res, next) => controller.removeMember(req, res, next));
     router.delete('/:orgId/members/:memberId', (req, res, next) => controller.removeMember(req, res, next));
     router.route('/:orgId/members/:memberId/role')

@@ -4,7 +4,7 @@ import { config } from '../config/environment.js';
 
 export class EmailService {
     constructor(emailConfig = {}) {
-        this.apiKey = (emailConfig.apiKey || process.env.RESEND_API_KEY || '').trim();
+        this.apiKey = typeof emailConfig.apiKey === 'string' ? emailConfig.apiKey.trim() : (process.env.RESEND_API_KEY || '').trim();
         this.from = (emailConfig.from || process.env.EMAIL_FROM || 'Global Fit Ulttra <onboarding@resend.dev>').trim();
         this.frontendUrl = (emailConfig.frontendUrl || process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/$/, '');
 
@@ -47,10 +47,7 @@ export class EmailService {
     async sendMail({ to, subject, text, html, cc, bcc, replyTo, reply_to, attachments, headers, tags }) {
         const isDev = config.server?.isDev || config.server?.isTest || process.env.NODE_ENV !== 'production';
 
-        // Dynamically detect API key if it was set in process.env after initialization
-        const effectiveApiKey = (this.apiKey || process.env.RESEND_API_KEY || config.email?.apiKey || '').trim();
-        if (!this.resend && effectiveApiKey) {
-            this.apiKey = effectiveApiKey;
+        if (!this.resend && this.apiKey) {
             this.resend = new Resend(this.apiKey);
         }
 

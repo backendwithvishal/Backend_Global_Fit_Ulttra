@@ -231,7 +231,7 @@ export class OrganizationService {
         }
     }
 
-    async removeMember(orgId, userId, actorId) {
+    async removeMember(orgId, targetIdentifier, actorId) {
         try {
             const org = await this.organizationRepository.findById(orgId);
             if (!org) {
@@ -243,16 +243,42 @@ export class OrganizationService {
             // Safe member lookup — handle both populated and un-populated userId
             const getMemberId = (m) => (m.userId?._id || m.userId)?.toString();
 
+            const isOwner = org.ownerId && org.ownerId.toString() === actorId.toString();
             const actorMember = org.members.find(m => getMemberId(m) === actorId.toString());
-            if (!actorMember || !['Owner', 'Admin'].includes(actorMember.role)) {
+            const isOrgAdmin = actorMember && ['Owner', 'Admin'].includes(actorMember.role);
+
+            if (!isOwner && !isOrgAdmin) {
                 const err = new Error('Unauthorized. Only Owners and Admins can remove members.');
                 err.status = 403;
                 throw err;
             }
 
-            const targetMember = org.members.find(m => getMemberId(m) === userId.toString());
+            const cleanTarget = String(targetIdentifier || '').trim();
+            const isEmail = cleanTarget.includes('@');
+
+            // If target is an email, find corresponding user ID first
+            let targetUserIdFromEmail = null;
+            if (isEmail && this.userRepository) {
+                const userByEmail = await this.userRepository.findByEmail(cleanTarget.toLowerCase());
+                if (userByEmail) {
+                    targetUserIdFromEmail = (userByEmail._id || userByEmail.id).toString();
+                }
+            }
+
+            const targetMember = org.members.find(m => {
+                const uId = getMemberId(m);
+                const subId = m._id ? m._id.toString() : null;
+                const mEmail = (m.userId?.email || '').trim().toLowerCase();
+
+                if (isEmail) {
+                    return (targetUserIdFromEmail && uId === targetUserIdFromEmail) ||
+                           (mEmail && mEmail === cleanTarget.toLowerCase());
+                }
+                return uId === cleanTarget || subId === cleanTarget;
+            });
+
             if (!targetMember) {
-                const err = new Error('User is not a member of this organization');
+                const err = new Error(`User "${cleanTarget}" is not a member of this organization`);
                 err.status = 404;
                 throw err;
             }
@@ -265,15 +291,33 @@ export class OrganizationService {
             }
 
             // Prevent Admins from removing other Admins or Owners
-            if (actorMember.role === 'Admin' && ['Owner', 'Admin'].includes(targetMember.role)) {
+            if (!isOwner && actorMember?.role === 'Admin' && ['Owner', 'Admin'].includes(targetMember.role)) {
                 const err = new Error('Admins cannot remove owners or other admins');
                 err.status = 403;
                 throw err;
             }
 
-            return await this.organizationRepository.removeMember(orgId, userId);
+            const actualUserId = targetMember.userId?._id || targetMember.userId;
+            const updatedOrg = await this.organizationRepository.removeMember(orgId, actualUserId);
+
+            // Unlink organizationId on User document if it points to this org
+            if (this.userRepository && actualUserId) {
+                try {
+                    const userDoc = await this.userRepository.findById(actualUserId);
+                    if (userDoc && userDoc.organizationId && userDoc.organizationId.toString() === orgId.toString()) {
+                        userDoc.organizationId = null;
+                        if (typeof userDoc.save === 'function') {
+                            await userDoc.save();
+                        }
+                    }
+                } catch (userErr) {
+                    logger.warn('Could not reset user organizationId on member removal', { error: userErr.message });
+                }
+            }
+
+            return updatedOrg;
         } catch (error) {
-            logger.error('Error in removeMember', { orgId, userId, actorId, error: error.message });
+            logger.error('Error in removeMember', { orgId, targetIdentifier, actorId, error: error.message });
             throw error;
         }
     }

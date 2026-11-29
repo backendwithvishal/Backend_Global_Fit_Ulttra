@@ -280,4 +280,39 @@ describe('EmailService (Resend)', () => {
 
         expect(mockSend).toHaveBeenCalledTimes(3);
     });
+
+    test('escapes user-provided values in HTML to prevent HTML injection', async () => {
+        mockSend.mockResolvedValueOnce({
+            data: { id: 'msg_escape_1' },
+            error: null,
+        });
+
+        await emailService.sendLoginNotification('victim@example.com', {
+            name: '<script>alert("xss")</script>',
+            device: 'Mozilla/5.0 <img src=x onerror=alert(1)>',
+            ipAddress: '<b>127.0.0.1</b>',
+        });
+
+        const sentPayload = mockSend.mock.calls[0][0];
+        expect(sentPayload.html).not.toContain('<script>');
+        expect(sentPayload.html).toContain('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;');
+        expect(sentPayload.html).not.toContain('<img src=x');
+        expect(sentPayload.html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    });
+
+    test('sendSecurityNotification dispatches register, login, and logout correctly', async () => {
+        mockSend.mockResolvedValue({
+            data: { id: 'msg_sec_1' },
+            error: null,
+        });
+
+        await emailService.sendSecurityNotification('user@example.com', { eventType: 'register', name: 'Sam' });
+        await emailService.sendSecurityNotification('user@example.com', { eventType: 'login', name: 'Sam' });
+        await emailService.sendSecurityNotification('user@example.com', { eventType: 'logout', name: 'Sam' });
+
+        expect(mockSend).toHaveBeenCalledTimes(3);
+        expect(mockSend.mock.calls[0][0].subject).toContain('Welcome');
+        expect(mockSend.mock.calls[1][0].subject).toContain('New Login');
+        expect(mockSend.mock.calls[2][0].subject).toContain('Logout');
+    });
 });

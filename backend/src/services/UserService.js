@@ -82,6 +82,18 @@ export class UserService {
                 logger.info('[EMAIL VERIFICATION LINK]', { email: user.email, verificationToken });
             }
 
+            // Dispatch registration notification email (notification only, no login token)
+            if (this.emailService && typeof this.emailService.sendRegistrationNotification === 'function') {
+                const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ') || 'User';
+                await this.emailService.sendRegistrationNotification(user.email, {
+                    name: fullName,
+                    firstName: user.firstName,
+                    time: new Date(),
+                }).catch(err => {
+                    logger.warn('Failed to send registration notification email', { error: err.message });
+                });
+            }
+
             const userObj = typeof user.toObject === 'function' ? user.toObject() : { ...user };
             delete userObj.passwordHash;
             delete userObj.twoFactorSecret;
@@ -543,6 +555,20 @@ export class UserService {
             await user.save();
             logger.info('User logged in successfully', { userId: user._id, email });
 
+            // Dispatch login notification email (security notice without login tokens)
+            if (this.emailService && typeof this.emailService.sendLoginNotification === 'function') {
+                const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ') || 'User';
+                await this.emailService.sendLoginNotification(user.email, {
+                    name: fullName,
+                    firstName: user.firstName,
+                    ipAddress: clientIp,
+                    device,
+                    time: new Date(),
+                }).catch(err => {
+                    logger.warn('Failed to send login notification email', { error: err.message });
+                });
+            }
+
             const userObj = user.toObject();
             delete userObj.passwordHash;
             delete userObj.twoFactorSecret;
@@ -652,6 +678,41 @@ export class UserService {
         return true;
     }
 
+    // Send logout notification email (security notice without login tokens)
+    async sendLogoutNotification(userId, { clientIp = 'Unknown', device = 'Unknown' } = {}) {
+        try {
+            if (!this.emailService || !userId) return;
+            const user = await this.userRepository.findById(userId);
+            if (!user || !user.email) return;
+
+            const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ') || 'User';
+            await this.emailService.sendLogoutNotification(user.email, {
+                name: fullName,
+                firstName: user.firstName,
+                ipAddress: clientIp,
+                device,
+                time: new Date(),
+            }).catch(err => {
+                logger.warn('Failed to send logout notification email', { error: err.message });
+            });
+        } catch (error) {
+            logger.warn('Error in sendLogoutNotification', { userId, error: error.message });
+        }
+    }
+
+    // Logout user: revoke tokens and dispatch logout notification email
+    async logoutUser(userId, refreshToken = null, { clientIp = 'Unknown', device = 'Unknown' } = {}) {
+        if (!userId) return false;
+        if (refreshToken) {
+            await this.revokeRefreshToken(userId, refreshToken);
+        } else if (typeof this.revokeAllUserRefreshTokens === 'function') {
+            await this.revokeAllUserRefreshTokens(userId);
+        }
+
+        await this.sendLogoutNotification(userId, { clientIp, device });
+        return true;
+    }
+
     // Generate magic link token, dispatch email, and log link
     async requestMagicLink(email) {
         try {
@@ -745,6 +806,20 @@ export class UserService {
             });
 
             await user.save();
+
+            // Dispatch login notification email (security notice without login tokens)
+            if (this.emailService && typeof this.emailService.sendLoginNotification === 'function') {
+                const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ') || 'User';
+                await this.emailService.sendLoginNotification(user.email, {
+                    name: fullName,
+                    firstName: user.firstName,
+                    ipAddress: clientIp,
+                    device,
+                    time: new Date(),
+                }).catch(err => {
+                    logger.warn('Failed to send login notification email', { error: err.message });
+                });
+            }
 
             const userObj = typeof user.toObject === 'function' ? user.toObject() : { ...user };
             delete userObj.passwordHash;

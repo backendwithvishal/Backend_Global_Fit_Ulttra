@@ -230,6 +230,138 @@ export class EmailService {
 
         return this.sendMail({ to: email, subject, text, html });
     }
+
+    /**
+     * Send login notification email (security notice without login tokens)
+     */
+    async sendLoginNotification(email, details = {}) {
+        const name = details.name || details.firstName || 'there';
+        const time = details.time ? new Date(details.time).toUTCString() : new Date().toUTCString();
+        const ip = details.ipAddress || details.clientIp || 'Unknown IP';
+        const device = details.device || details.userAgent || 'Unknown device';
+
+        const subject = 'Security Alert: New Login to Global Fit Ulttra';
+        const text = [
+            `Hello ${name},`,
+            '',
+            'We detected a new login to your Global Fit Ulttra account.',
+            '',
+            `Date & Time: ${time}`,
+            `Device / Browser: ${device}`,
+            `IP Address: ${ip}`,
+            '',
+            'If this was you, you can safely ignore this email.',
+            'If you did not initiate this login, please reset your password immediately or contact our support team.',
+            '',
+            'Best regards,',
+            'The Global Fit Ulttra Team',
+        ].join('\n');
+
+        const html = `
+<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:8px">
+  <h2 style="color:#1e293b;margin-top:0;margin-bottom:16px">New Login Detected</h2>
+  <p style="color:#334155;font-size:15px;line-height:1.5">Hello <strong>${name}</strong>,</p>
+  <p style="color:#334155;font-size:15px;line-height:1.5">We detected a new login to your Global Fit Ulttra account. If this was you, no action is needed.</p>
+  <div style="background:#f8fafc;padding:16px;border-radius:6px;margin:20px 0;border-left:4px solid #2563eb">
+    <p style="margin:4px 0;color:#475569;font-size:14px"><strong>Date &amp; Time:</strong> ${time}</p>
+    <p style="margin:4px 0;color:#475569;font-size:14px"><strong>Device / Browser:</strong> ${device}</p>
+    <p style="margin:4px 0;color:#475569;font-size:14px"><strong>IP Address:</strong> ${ip}</p>
+  </div>
+  <p style="color:#64748b;font-size:13px;line-height:1.5">If you did not authorize this login, please change your password immediately or contact our security team.</p>
+  <hr style="margin:24px 0;border:none;border-top:1px solid #e2e8f0">
+  <p style="color:#94a3b8;font-size:12px;margin:0">Global Fit Ulttra Security Team</p>
+</div>`;
+
+        return this.sendMail({ to: email, subject, text, html });
+    }
+
+    /**
+     * Send registration notification email (welcome notice without login tokens)
+     */
+    async sendRegistrationNotification(email, details = {}) {
+        const name = details.name || details.firstName || 'there';
+        const time = details.time ? new Date(details.time).toUTCString() : new Date().toUTCString();
+
+        const subject = 'Welcome to Global Fit Ulttra - Account Registered';
+        const text = [
+            `Hello ${name},`,
+            '',
+            'Welcome to Global Fit Ulttra! Your account has been successfully created.',
+            '',
+            `Account Email: ${email}`,
+            `Registration Date: ${time}`,
+            '',
+            'Thank you for joining Global Fit Ulttra. You can now access your financial dashboard and market tools.',
+            '',
+            'Best regards,',
+            'The Global Fit Ulttra Team',
+        ].join('\n');
+
+        const html = `
+<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:8px">
+  <h2 style="color:#1e293b;margin-top:0;margin-bottom:16px">Welcome to Global Fit Ulttra!</h2>
+  <p style="color:#334155;font-size:15px;line-height:1.5">Hello <strong>${name}</strong>,</p>
+  <p style="color:#334155;font-size:15px;line-height:1.5">Thank you for joining Global Fit Ulttra! Your account has been registered successfully.</p>
+  <div style="background:#f8fafc;padding:16px;border-radius:6px;margin:20px 0;border-left:4px solid #10b981">
+    <p style="margin:4px 0;color:#475569;font-size:14px"><strong>Account Email:</strong> ${email}</p>
+    <p style="margin:4px 0;color:#475569;font-size:14px"><strong>Registration Date:</strong> ${time}</p>
+  </div>
+  <p style="color:#64748b;font-size:13px;line-height:1.5">You can now explore real-time financial orchestration, build custom watchlists, and manage alerts.</p>
+  <hr style="margin:24px 0;border:none;border-top:1px solid #e2e8f0">
+  <p style="color:#94a3b8;font-size:12px;margin:0">The Global Fit Ulttra Team</p>
+</div>`;
+
+        return this.sendMail({ to: email, subject, text, html });
+    }
+
+    // Alias for registration notification
+    async sendRegistrationEmail(email, details = {}) {
+        return this.sendRegistrationNotification(email, details);
+    }
+
+    /**
+     * Send logout notification email (session termination alert without login tokens)
+     */
+    async sendLogoutNotification(email, details = {}) {
+        const name = details.name || details.firstName || 'there';
+        const time = details.time ? new Date(details.time).toUTCString() : new Date().toUTCString();
+        const ip = details.ipAddress || details.clientIp || 'Unknown IP';
+        const device = details.device || details.userAgent || 'Unknown device';
+
+        const subject = 'Logout Notification - Global Fit Ulttra';
+        const text = [
+            `Hello ${name},`,
+            '',
+            'You have successfully logged out of your Global Fit Ulttra account.',
+            '',
+            `Date & Time: ${time}`,
+            `Device / Browser: ${device}`,
+            `IP Address: ${ip}`,
+            '',
+            'If you initiated this logout, no action is required.',
+            'If you did not log out, please sign in and check your active sessions immediately.',
+            '',
+            'Best regards,',
+            'The Global Fit Ulttra Team',
+        ].join('\n');
+
+        const html = `
+<div style="font-family:sans-serif;max-width:600px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:8px">
+  <h2 style="color:#1e293b;margin-top:0;margin-bottom:16px">Account Logged Out</h2>
+  <p style="color:#334155;font-size:15px;line-height:1.5">Hello <strong>${name}</strong>,</p>
+  <p style="color:#334155;font-size:15px;line-height:1.5">You have successfully logged out of your Global Fit Ulttra account.</p>
+  <div style="background:#f8fafc;padding:16px;border-radius:6px;margin:20px 0;border-left:4px solid #64748b">
+    <p style="margin:4px 0;color:#475569;font-size:14px"><strong>Date &amp; Time:</strong> ${time}</p>
+    <p style="margin:4px 0;color:#475569;font-size:14px"><strong>Device / Browser:</strong> ${device}</p>
+    <p style="margin:4px 0;color:#475569;font-size:14px"><strong>IP Address:</strong> ${ip}</p>
+  </div>
+  <p style="color:#64748b;font-size:13px;line-height:1.5">If you initiated this logout, no further action is needed. If you did not log out, please log back in and review your account security.</p>
+  <hr style="margin:24px 0;border:none;border-top:1px solid #e2e8f0">
+  <p style="color:#94a3b8;font-size:12px;margin:0">Global Fit Ulttra Security Team</p>
+</div>`;
+
+        return this.sendMail({ to: email, subject, text, html });
+    }
 }
 
 export const emailService = new EmailService();

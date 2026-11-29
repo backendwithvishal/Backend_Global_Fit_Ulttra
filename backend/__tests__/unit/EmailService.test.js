@@ -175,4 +175,109 @@ describe('EmailService (Resend)', () => {
         expect(result.success).toBe(true);
         expect(result.mode).toBe('console');
     });
+
+    test('sendLoginNotification sends login security alert without login tokens', async () => {
+        mockSend.mockResolvedValueOnce({
+            data: { id: 'msg_login_1' },
+            error: null,
+        });
+
+        const result = await emailService.sendLoginNotification('user@example.com', {
+            name: 'Alice Smith',
+            ipAddress: '192.168.1.100',
+            device: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+            time: new Date('2026-11-29T10:00:00Z'),
+        });
+
+        expect(mockSend).toHaveBeenCalledWith(expect.objectContaining({
+            to: ['user@example.com'],
+            subject: 'Security Alert: New Login to Global Fit Ulttra',
+            html: expect.stringContaining('Alice Smith'),
+            text: expect.stringContaining('192.168.1.100'),
+        }));
+        // Verify absolutely NO token is sent
+        const sentPayload = mockSend.mock.calls[0][0];
+        expect(sentPayload.html).not.toMatch(/token/i);
+        expect(sentPayload.text).not.toMatch(/token/i);
+        expect(result.success).toBe(true);
+    });
+
+    test('sendRegistrationNotification sends welcome notification without login tokens', async () => {
+        mockSend.mockResolvedValueOnce({
+            data: { id: 'msg_reg_1' },
+            error: null,
+        });
+
+        const result = await emailService.sendRegistrationNotification('newbie@example.com', {
+            name: 'Bob Johnson',
+            time: new Date('2026-11-29T10:00:00Z'),
+        });
+
+        expect(mockSend).toHaveBeenCalledWith(expect.objectContaining({
+            to: ['newbie@example.com'],
+            subject: 'Welcome to Global Fit Ulttra - Account Registered',
+            html: expect.stringContaining('Bob Johnson'),
+            text: expect.stringContaining('newbie@example.com'),
+        }));
+        // Verify absolutely NO login token is sent
+        const sentPayload = mockSend.mock.calls[0][0];
+        expect(sentPayload.html).not.toMatch(/token/i);
+        expect(sentPayload.text).not.toMatch(/token/i);
+        expect(result.success).toBe(true);
+    });
+
+    test('sendRegistrationEmail alias works identically to sendRegistrationNotification', async () => {
+        mockSend.mockResolvedValueOnce({
+            data: { id: 'msg_reg_2' },
+            error: null,
+        });
+
+        const result = await emailService.sendRegistrationEmail('alias@example.com', {
+            name: 'Alias User',
+        });
+
+        expect(mockSend).toHaveBeenCalledWith(expect.objectContaining({
+            to: ['alias@example.com'],
+            subject: 'Welcome to Global Fit Ulttra - Account Registered',
+        }));
+        expect(result.success).toBe(true);
+    });
+
+    test('sendLogoutNotification sends logout alert without login tokens', async () => {
+        mockSend.mockResolvedValueOnce({
+            data: { id: 'msg_logout_1' },
+            error: null,
+        });
+
+        const result = await emailService.sendLogoutNotification('user@example.com', {
+            name: 'Alice Smith',
+            ipAddress: '192.168.1.100',
+            device: 'Chrome / Windows',
+        });
+
+        expect(mockSend).toHaveBeenCalledWith(expect.objectContaining({
+            to: ['user@example.com'],
+            subject: 'Logout Notification - Global Fit Ulttra',
+            html: expect.stringContaining('Alice Smith'),
+            text: expect.stringContaining('Chrome / Windows'),
+        }));
+        // Verify absolutely NO token is sent
+        const sentPayload = mockSend.mock.calls[0][0];
+        expect(sentPayload.html).not.toMatch(/token/i);
+        expect(sentPayload.text).not.toMatch(/token/i);
+        expect(result.success).toBe(true);
+    });
+
+    test('login, registration, and logout notifications handle empty details gracefully', async () => {
+        mockSend.mockResolvedValue({
+            data: { id: 'msg_fallback_1' },
+            error: null,
+        });
+
+        await emailService.sendLoginNotification('test@example.com');
+        await emailService.sendRegistrationNotification('test@example.com');
+        await emailService.sendLogoutNotification('test@example.com');
+
+        expect(mockSend).toHaveBeenCalledTimes(3);
+    });
 });

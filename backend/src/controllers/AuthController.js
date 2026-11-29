@@ -169,10 +169,20 @@ export class AuthController {
             }
 
             if (userId) {
-                if (refreshToken) {
-                    await this.userService.revokeRefreshToken(userId, refreshToken);
-                } else if (typeof this.userService.revokeAllUserRefreshTokens === 'function') {
-                    await this.userService.revokeAllUserRefreshTokens(userId);
+                const clientIp = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'Unknown';
+                const userAgent = req.headers['user-agent'] || 'Unknown';
+
+                if (typeof this.userService.logoutUser === 'function') {
+                    await this.userService.logoutUser(userId, refreshToken, { clientIp, device: userAgent });
+                } else {
+                    if (refreshToken) {
+                        await this.userService.revokeRefreshToken(userId, refreshToken);
+                    } else if (typeof this.userService.revokeAllUserRefreshTokens === 'function') {
+                        await this.userService.revokeAllUserRefreshTokens(userId);
+                    }
+                    if (typeof this.userService.sendLogoutNotification === 'function') {
+                        await this.userService.sendLogoutNotification(userId, { clientIp, device: userAgent });
+                    }
                 }
             }
 

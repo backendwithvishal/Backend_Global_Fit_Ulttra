@@ -7,14 +7,31 @@ export const createOrganizationRoutes = (controller) => {
     // All routes in this router require authentication
     router.use(requireAuth);
 
+    // Organization CRUD
     router.post('/', (req, res, next) => controller.createOrg(req, res, next));
     router.get('/', (req, res, next) => controller.getUserOrgs(req, res, next));
-    router.get('/:id', (req, res, next) => controller.getOrg(req, res, next));
-    
-    // Invites
+
+    // Invites - Acceptance (placed before /:id to prevent any route collision)
+    const acceptRoutes = [
+        '/invite/accept',
+        '/invites/accept',
+        '/invitations/accept',
+        '/accept-invite',
+        '/:orgId/invite/accept',
+        '/:orgId/invites/accept',
+    ];
+    acceptRoutes.forEach(path => {
+        router.post(path, (req, res, next) => controller.acceptInvite(req, res, next));
+    });
+
+    // Invites - Creation & Listing
+    router.post('/invite', (req, res, next) => controller.inviteMember(req, res, next));
     router.post('/:orgId/invite', (req, res, next) => controller.inviteMember(req, res, next));
+    router.post('/:orgId/invites', (req, res, next) => controller.inviteMember(req, res, next));
     router.get('/:orgId/invites', (req, res, next) => controller.getPendingInvites(req, res, next));
-    router.post('/invite/accept', (req, res, next) => controller.acceptInvite(req, res, next));
+
+    // Organization Details by ID
+    router.get('/:id', (req, res, next) => controller.getOrg(req, res, next));
 
     // Members
     router.delete('/:orgId/members/:userId', (req, res, next) => controller.removeMember(req, res, next));

@@ -109,7 +109,7 @@ describe('EmailService (Resend)', () => {
 
         expect(mockSend).toHaveBeenCalledWith(expect.objectContaining({
             to: ['newuser@example.com'],
-            subject: 'Verify your Global_Fit_Ulttra email address',
+            subject: 'Verify your Global Fit Ulttra email address',
             html: expect.stringContaining('auth/verify-email?token=test_token_abc'),
         }));
         expect(result.success).toBe(true);
@@ -125,7 +125,7 @@ describe('EmailService (Resend)', () => {
 
         expect(mockSend).toHaveBeenCalledWith(expect.objectContaining({
             to: ['magic@example.com'],
-            subject: 'Your Global_Fit_Ulttra Magic Login Link',
+            subject: 'Your Global Fit Ulttra magic login link',
             html: expect.stringContaining('auth/magic-link/callback?token=magic_token_xyz'),
         }));
         expect(result.success).toBe(true);
@@ -141,7 +141,7 @@ describe('EmailService (Resend)', () => {
 
         expect(mockSend).toHaveBeenCalledWith(expect.objectContaining({
             to: ['user@example.com'],
-            subject: 'Reset your Global_Fit_Ulttra password',
+            subject: 'Reset your Global Fit Ulttra password',
             html: expect.stringContaining('reset-password?token=reset_token_789'),
         }));
         expect(result.success).toBe(true);
@@ -157,7 +157,7 @@ describe('EmailService (Resend)', () => {
 
         expect(mockSend).toHaveBeenCalledWith(expect.objectContaining({
             to: ['teammate@example.com'],
-            subject: 'You\'ve been invited to join Acme Corp on Global_Fit_Ulttra',
+            subject: 'You\'ve been invited to join Acme Corp on Global Fit Ulttra',
             html: expect.stringContaining('invite/accept?token=invite_token_111'),
         }));
         expect(result.success).toBe(true);
@@ -171,6 +171,8 @@ describe('EmailService (Resend)', () => {
             text: 'Hello console',
         });
 
-        expect(result).toEqual({ success: true, mode: 'console' });
+        // mode should be 'console', success true, subject/to passed through
+        expect(result.success).toBe(true);
+        expect(result.mode).toBe('console');
     });
 });

@@ -3,6 +3,16 @@ export class OrganizationController {
         this.organizationService = organizationService;
     }
 
+    // Helper: map error to HTTP status
+    _status(error) {
+        if (error.status) return error.status;
+        const msg = (error.message || '').toLowerCase();
+        if (msg.includes('not found')) return 404;
+        if (msg.includes('unauthorized') || msg.includes('only owner') || msg.includes('does not match logged-in user') || msg.includes('please log in with')) return 403;
+        if (msg.includes('expired')) return 410;
+        return 400;
+    }
+
     async createOrg(req, res, next) {
         try {
             const { name } = req.body;
@@ -70,9 +80,13 @@ export class OrganizationController {
 
     async inviteMember(req, res, _next) {
         try {
-            const { orgId } = req.params;
+            const orgId = req.params.orgId || req.body?.orgId || req.body?.organizationId;
             const { email, role } = req.body;
             const invitedById = req.user.userId;
+
+            if (!orgId) {
+                return res.status(400).json({ error: 'Organization ID is required in URL path or request body', requestId: req.requestId });
+            }
 
             if (!email) {
                 return res.status(400).json({ error: 'Invite email is required', requestId: req.requestId });
@@ -83,20 +97,24 @@ export class OrganizationController {
                 requestId: req.requestId,
                 timestamp: new Date().toISOString(),
                 message: 'Invitation sent successfully.',
-                invite
+                invite,
             });
         } catch (error) {
-            res.status(400).json({ error: error.message, requestId: req.requestId });
+            res.status(this._status(error)).json({ error: error.message, requestId: req.requestId });
         }
     }
 
     async acceptInvite(req, res, _next) {
         try {
-            const token = req.body?.token || req.query?.token;
+            // Accept token from body OR query string (?token=...) OR params
+            const token = req.body?.token || req.query?.token || req.params?.token;
             const userId = req.user.userId;
 
             if (!token) {
-                return res.status(400).json({ error: 'Invitation token is required', requestId: req.requestId });
+                return res.status(400).json({
+                    error: 'Invitation token is required. Send it in the request body as { "token": "..." } or URL query ?token=...',
+                    requestId: req.requestId
+                });
             }
 
             const org = await this.organizationService.acceptInvitation(token, userId);
@@ -107,16 +125,17 @@ export class OrganizationController {
                 org
             });
         } catch (error) {
-            res.status(400).json({ error: error.message, requestId: req.requestId });
+            res.status(this._status(error)).json({ error: error.message, requestId: req.requestId });
         }
     }
 
     async removeMember(req, res, _next) {
         try {
-            const { orgId, userId } = req.params;
+            const { orgId, userId, memberId } = req.params;
             const actorId = req.user.userId;
+            const targetId = userId || memberId;
 
-            const org = await this.organizationService.removeMember(orgId, userId, actorId);
+            const org = await this.organizationService.removeMember(orgId, targetId, actorId);
             res.json({
                 requestId: req.requestId,
                 timestamp: new Date().toISOString(),
@@ -124,7 +143,7 @@ export class OrganizationController {
                 org
             });
         } catch (error) {
-            res.status(400).json({ error: error.message, requestId: req.requestId });
+            res.status(this._status(error)).json({ error: error.message, requestId: req.requestId });
         }
     }
 
@@ -148,8 +167,7 @@ export class OrganizationController {
                 org
             });
         } catch (error) {
-            const status = error.status || (error.message.includes('not found') ? 404 : (error.message.includes('Unauthorized') ? 403 : 400));
-            res.status(status).json({ error: error.message, requestId: req.requestId });
+            res.status(this._status(error)).json({ error: error.message, requestId: req.requestId });
         }
     }
 
@@ -164,7 +182,7 @@ export class OrganizationController {
                 invites
             });
         } catch (error) {
-            res.status(400).json({ error: error.message, requestId: req.requestId });
+            res.status(this._status(error)).json({ error: error.message, requestId: req.requestId });
         }
     }
 }

@@ -4,31 +4,70 @@ import { config } from '../config/environment.js';
 
 export class EmailService {
     constructor(emailConfig = {}) {
-        this.apiKey = emailConfig.apiKey || process.env.RESEND_API_KEY || '';
-        this.from = emailConfig.from || process.env.EMAIL_FROM || 'Global_Fit_Ulttra <noreply@globalfit.com>';
+        this.apiKey = (emailConfig.apiKey || process.env.RESEND_API_KEY || '').trim();
+        this.from = (emailConfig.from || process.env.EMAIL_FROM || 'Global Fit Ulttra <onboarding@resend.dev>').trim();
         this.frontendUrl = (emailConfig.frontendUrl || process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/$/, '');
-        this.apiBaseUrl = (process.env.KEEP_ALIVE_URL ? new URL(process.env.KEEP_ALIVE_URL).origin : 'http://localhost:4000') + '/api/v1';
 
-        this.resend = this.apiKey ? new Resend(this.apiKey) : null;
+        // Build the backend base URL from KEEP_ALIVE_URL origin, falling back to localhost
+        const keepAliveUrl = process.env.KEEP_ALIVE_URL || '';
+        try {
+            this.apiBaseUrl = keepAliveUrl ? new URL(keepAliveUrl).origin + '/api/v1' : 'http://localhost:4000/api/v1';
+        } catch {
+            this.apiBaseUrl = 'http://localhost:4000/api/v1';
+        }
+
+        // Warn at startup if no key is set
+        if (!this.apiKey) {
+            logger.warn('⚠️  RESEND_API_KEY is not set — emails will be logged to console only (dev fallback)');
+            this.resend = null;
+        } else {
+            this.resend = new Resend(this.apiKey);
+            logger.info('✅ Resend email client initialized', { from: this.from });
+        }
     }
 
+    /**
+     * Resolves the effective 'from' address.
+     * If using an unverified dummy domain like 'yourdomain.com' or 'globalfit.com' without custom DNS,
+     * defaults to Resend's verified testing address 'onboarding@resend.dev'.
+     */
+    _resolveFrom() {
+        const from = (this.from || process.env.EMAIL_FROM || config.email?.from || '').trim();
+        if (!from || from.includes('yourdomain.com') || from.includes('globalfit.com')) {
+            return 'Global Fit Ulttra <onboarding@resend.dev>';
+        }
+        return from;
+    }
+
+    /**
+     * Core send method.
+     * - If RESEND_API_KEY is set  → attempts real dispatch via Resend; in dev, logs errors but doesn't throw.
+     * - If RESEND_API_KEY is missing → logs to console and returns { success: true, mode: 'console' }.
+     */
     async sendMail({ to, subject, text, html, cc, bcc, replyTo, reply_to, attachments, headers, tags }) {
         const isDev = config.server?.isDev || config.server?.isTest || process.env.NODE_ENV !== 'production';
 
-        if (!this.resend && this.apiKey) {
+        // Dynamically detect API key if it was set in process.env after initialization
+        const effectiveApiKey = (this.apiKey || process.env.RESEND_API_KEY || config.email?.apiKey || '').trim();
+        if (!this.resend && effectiveApiKey) {
+            this.apiKey = effectiveApiKey;
             this.resend = new Resend(this.apiKey);
         }
 
+        // No API key → dev console fallback
         if (!this.resend) {
-            if (isDev) {
-                logger.info('Email dispatch (dev console fallback)', { to, subject, text: text || html });
-                return { success: true, mode: 'console' };
-            }
-            throw new Error('Resend API key is not configured (RESEND_API_KEY is required in production)');
+            const preview = typeof html === 'string' ? html.replace(/<[^>]+>/g, '') : (text || '');
+            logger.info('📧 [DEV EMAIL — not sent] Check your server console for the link', {
+                to,
+                subject,
+                body: preview.substring(0, 500),
+            });
+            return { success: true, mode: 'console', to, subject };
         }
 
+        const effectiveFrom = this._resolveFrom();
         const payload = {
-            from: this.from,
+            from: effectiveFrom,
             to: Array.isArray(to) ? to : [to],
             subject,
         };
@@ -54,60 +93,143 @@ export class EmailService {
             const { data, error } = await this.resend.emails.send(payload);
 
             if (error) {
-                logger.error('Failed to send email via Resend', { to, subject, error: error.message || error });
+                logger.error('❌ Resend API rejected the email', {
+                    to: payload.to,
+                    subject,
+                    from: effectiveFrom,
+                    errorCode: error.name,
+                    errorMessage: error.message,
+                    errorFull: JSON.stringify(error),
+                });
+
                 if (!isDev) {
                     throw new Error(`Resend error: ${error.message || JSON.stringify(error)}`);
                 }
                 return { success: false, mode: 'resend-failed', error: error.message || error };
             }
 
-            logger.info('Email sent successfully via Resend', { to, subject, id: data?.id });
+            logger.info('✅ Email sent via Resend', { to: payload.to, subject, messageId: data?.id });
             return { success: true, mode: 'resend', id: data?.id };
-        } catch (error) {
-            logger.error('Resend email dispatch error', { to, subject, error: error.message });
+
+        } catch (err) {
+            logger.error('❌ Resend email dispatch threw an exception', {
+                to,
+                subject,
+                from: effectiveFrom,
+                error: err.message,
+            });
             if (!isDev) {
-                throw error;
+                throw err;
             }
-            return { success: false, mode: 'resend-error', error: error.message };
+            return { success: false, mode: 'resend-error', error: err.message };
         }
     }
 
+    // Alias
     async sendEmail(options) {
         return this.sendMail(options);
     }
 
     async sendVerificationEmail(email, token) {
         const verificationUrl = `${this.apiBaseUrl}/auth/verify-email?token=${encodeURIComponent(token)}`;
-        const subject = 'Verify your Global_Fit_Ulttra email address';
-        const text = `Welcome to Global_Fit_Ulttra!\n\nPlease verify your email address by clicking the link below:\n${verificationUrl}\n\nThis link will expire in 24 hours.`;
-        const html = `<p>Welcome to Global_Fit_Ulttra!</p><p>Please verify your email address by clicking the link below:</p><p><a href="${verificationUrl}">${verificationUrl}</a></p><p>This link will expire in 24 hours.</p>`;
+        const subject = 'Verify your Global Fit Ulttra email address';
+        const text = [
+            'Welcome to Global Fit Ulttra!',
+            '',
+            'Please verify your email address by clicking the link below:',
+            verificationUrl,
+            '',
+            'This link will expire in 24 hours.',
+            'If you did not create an account, you can safely ignore this email.',
+        ].join('\n');
+        const html = `
+<div style="font-family:sans-serif;max-width:600px;margin:0 auto">
+  <h2>Welcome to Global Fit Ulttra!</h2>
+  <p>Please verify your email address by clicking the button below:</p>
+  <p><a href="${verificationUrl}" style="background:#2563eb;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;display:inline-block">Verify Email</a></p>
+  <p style="color:#666;font-size:13px">Or copy this link: <a href="${verificationUrl}">${verificationUrl}</a></p>
+  <p style="color:#666;font-size:13px">This link expires in 24 hours.</p>
+</div>`;
 
         return this.sendMail({ to: email, subject, text, html });
     }
 
     async sendMagicLink(email, token) {
         const magicLinkUrl = `${this.apiBaseUrl}/auth/magic-link/callback?token=${encodeURIComponent(token)}`;
-        const subject = 'Your Global_Fit_Ulttra Magic Login Link';
-        const text = `Hello,\n\nYou requested a passwordless login link for Global_Fit_Ulttra.\n\nClick the link below to sign in:\n${magicLinkUrl}\n\nThis link is valid for 15 minutes and can only be used once.\nIf you did not request this, you can safely ignore this email.`;
-        const html = `<p>Hello,</p><p>Click the link below to sign into your Global_Fit_Ulttra account:</p><p><a href="${magicLinkUrl}">${magicLinkUrl}</a></p><p>This link is valid for 15 minutes and can only be used once.</p>`;
+        const subject = 'Your Global Fit Ulttra magic login link';
+        const text = [
+            'Hello,',
+            '',
+            'You requested a passwordless login link for Global Fit Ulttra.',
+            '',
+            'Click the link below to sign in:',
+            magicLinkUrl,
+            '',
+            'This link is valid for 15 minutes and can only be used once.',
+            'If you did not request this, you can safely ignore this email.',
+        ].join('\n');
+        const html = `
+<div style="font-family:sans-serif;max-width:600px;margin:0 auto">
+  <h2>Your magic login link</h2>
+  <p>Click the button below to sign into your Global Fit Ulttra account:</p>
+  <p><a href="${magicLinkUrl}" style="background:#2563eb;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;display:inline-block">Sign In</a></p>
+  <p style="color:#666;font-size:13px">Or copy this link: <a href="${magicLinkUrl}">${magicLinkUrl}</a></p>
+  <p style="color:#666;font-size:13px">This link is valid for 15 minutes and can only be used once.</p>
+</div>`;
 
         return this.sendMail({ to: email, subject, text, html });
     }
 
     async sendPasswordReset(email, token) {
         const resetUrl = `${this.frontendUrl}/reset-password?token=${encodeURIComponent(token)}`;
-        const subject = 'Reset your Global_Fit_Ulttra password';
-        const text = `Hello,\n\nWe received a request to reset your password for your Global_Fit_Ulttra account.\n\nClick the link below to set a new password:\n${resetUrl}\n\nThis link is valid for 1 hour.\nIf you did not request this, please ignore this email.`;
-        const html = `<p>Hello,</p><p>Click the link below to set a new password for your account:</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>This link is valid for 1 hour.</p>`;
+        const subject = 'Reset your Global Fit Ulttra password';
+        const text = [
+            'Hello,',
+            '',
+            'We received a request to reset your password for your Global Fit Ulttra account.',
+            '',
+            'Click the link below to set a new password:',
+            resetUrl,
+            '',
+            'This link is valid for 1 hour.',
+            'If you did not request this, please ignore this email — your password will not be changed.',
+        ].join('\n');
+        const html = `
+<div style="font-family:sans-serif;max-width:600px;margin:0 auto">
+  <h2>Reset your password</h2>
+  <p>Click the button below to set a new password for your Global Fit Ulttra account:</p>
+  <p><a href="${resetUrl}" style="background:#dc2626;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;display:inline-block">Reset Password</a></p>
+  <p style="color:#666;font-size:13px">Or copy this link: <a href="${resetUrl}">${resetUrl}</a></p>
+  <p style="color:#666;font-size:13px">This link is valid for 1 hour. If you did not request this, ignore this email.</p>
+</div>`;
 
         return this.sendMail({ to: email, subject, text, html });
     }
 
     async sendInvitationEmail(email, orgName, token) {
         const inviteUrl = `${this.frontendUrl}/invite/accept?token=${encodeURIComponent(token)}`;
-        const subject = `You've been invited to join ${orgName} on Global_Fit_Ulttra`;
-        const text = `Hello,\n\nYou have been invited to join the organization "${orgName}" on Global_Fit_Ulttra.\n\nAccept your invitation here:\n${inviteUrl}\n\nThis invitation expires in 7 days.`;
-        const html = `<p>Hello,</p><p>You have been invited to join <strong>${orgName}</strong> on Global_Fit_Ulttra.</p><p><a href="${inviteUrl}">Accept Invitation</a></p><p>This invitation expires in 7 days.</p>`;
+        const subject = `You've been invited to join ${orgName} on Global Fit Ulttra`;
+        const text = [
+            'Hello,',
+            '',
+            `You have been invited to join the organization "${orgName}" on Global Fit Ulttra.`,
+            '',
+            'Accept your invitation here:',
+            inviteUrl,
+            '',
+            'This invitation expires in 7 days.',
+            'If you were not expecting this invitation, you can safely ignore this email.',
+        ].join('\n');
+        const html = `
+<div style="font-family:sans-serif;max-width:600px;margin:0 auto">
+  <h2>You're invited!</h2>
+  <p>You have been invited to join <strong>${orgName}</strong> on Global Fit Ulttra.</p>
+  <p><a href="${inviteUrl}" style="background:#2563eb;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;display:inline-block">Accept Invitation</a></p>
+  <p style="color:#666;font-size:13px">Or copy this link: <a href="${inviteUrl}">${inviteUrl}</a></p>
+  <p style="color:#666;font-size:13px">This invitation expires in 7 days. If you were not expecting this, ignore this email.</p>
+  <hr style="margin:24px 0;border:none;border-top:1px solid #eee">
+  <p style="color:#999;font-size:12px">Invitation token (for API use): <code>${token}</code></p>
+</div>`;
 
         return this.sendMail({ to: email, subject, text, html });
     }

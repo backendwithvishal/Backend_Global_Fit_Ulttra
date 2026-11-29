@@ -14,7 +14,7 @@ export class OrganizationService {
             // Generate clean slug from name
             let slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
             if (!slug) slug = 'workspace';
-            
+
             // Check slug uniqueness
             let checkSlug = slug;
             let counter = 1;
@@ -58,12 +58,13 @@ export class OrganizationService {
                 throw err;
             }
 
-            // Check if invitedById is Owner or Admin
+            // Check if the caller is Owner or Admin
+            const isOwner = org.ownerId && org.ownerId.toString() === invitedById.toString();
             const actorMember = org.members.find(m => {
                 const uId = (m.userId?._id || m.userId)?.toString();
                 return uId === invitedById.toString();
             });
-            const isOwner = org.ownerId && org.ownerId.toString() === invitedById.toString();
+
             if (!isOwner && (!actorMember || !['Owner', 'Admin'].includes(actorMember.role))) {
                 const err = new Error('Unauthorized. Only Owners and Admins can invite members.');
                 err.status = 403;
@@ -72,7 +73,7 @@ export class OrganizationService {
 
             const normalizedEmail = String(email).trim().toLowerCase();
 
-            // Check if email already in organization
+            // Check if user is already a member of this organization
             const isAlreadyMember = org.members.some(m => {
                 const mEmail = (m.userId?.email || '').trim().toLowerCase();
                 return mEmail === normalizedEmail;
@@ -84,12 +85,33 @@ export class OrganizationService {
             // Check if active pending invitation exists
             const existingInvite = await this.invitationRepository.findByEmailAndOrg(normalizedEmail, orgId);
             if (existingInvite) {
-                throw new Error('An active invitation is already pending for this user');
+                // Renew existing pending invite so the user is never stuck
+                const newToken = crypto.randomBytes(32).toString('hex');
+                const newExpiresAt = new Date();
+                newExpiresAt.setDate(newExpiresAt.getDate() + 7);
+
+                existingInvite.token = newToken;
+                existingInvite.expiresAt = newExpiresAt;
+                if (role) existingInvite.role = role;
+                if (typeof existingInvite.save === 'function') {
+                    await existingInvite.save();
+                }
+
+                // Resend email
+                if (this.emailService) {
+                    await this.emailService.sendInvitationEmail(normalizedEmail, org.name, newToken).catch(err => {
+                        logger.warn('Failed to resend invitation email', { error: err.message, token: newToken });
+                    });
+                }
+
+                const renewedObj = typeof existingInvite.toObject === 'function' ? existingInvite.toObject() : { ...existingInvite };
+                renewedObj.token = newToken;
+                return renewedObj;
             }
 
             const token = crypto.randomBytes(32).toString('hex');
             const expiresAt = new Date();
-            expiresAt.setDate(expiresAt.getDate() + 7); // 7 days expiration
+            expiresAt.setDate(expiresAt.getDate() + 7); // 7-day expiry
 
             const invite = await this.invitationRepository.create({
                 organizationId: orgId,
@@ -100,15 +122,24 @@ export class OrganizationService {
                 expiresAt,
             });
 
+            // Try to send the invitation email; fall back to logging the token so testing is still possible
             if (this.emailService) {
                 await this.emailService.sendInvitationEmail(normalizedEmail, org.name, token).catch(err => {
-                    logger.warn('Failed to send invitation email', { error: err.message });
+                    logger.warn('Failed to send invitation email — token logged below for manual use', {
+                        error: err.message,
+                        orgName: org.name,
+                        email: normalizedEmail,
+                        token,
+                    });
                 });
             } else {
-                logger.info('[INVITATION LINK]', { orgName: org.name, email: normalizedEmail, token });
+                logger.info('[INVITATION LINK — no email service]', { orgName: org.name, email: normalizedEmail, token });
             }
 
-            return invite;
+            // Always return the token in the API response so the caller can share it manually
+            const inviteObj = typeof invite.toObject === 'function' ? invite.toObject() : { ...invite };
+            inviteObj.token = token;
+            return inviteObj;
         } catch (error) {
             logger.error('Error in inviteMember', { orgId, email, error: error.message });
             throw error;
@@ -118,17 +149,22 @@ export class OrganizationService {
     async acceptInvitation(token, userId) {
         try {
             if (!token) {
-                throw new Error('Invalid or expired invitation token');
+                throw new Error('Invitation token is required');
             }
 
-            const invite = await this.invitationRepository.findByToken(decodeURIComponent(token).trim());
+            const cleanToken = decodeURIComponent(String(token)).trim();
+            const invite = await this.invitationRepository.findByToken(cleanToken);
             if (!invite) {
-                throw new Error('Invalid or expired invitation token');
+                const err = new Error('Invitation not found or already used. Please check the token.');
+                err.status = 404;
+                throw err;
             }
 
             if (new Date() > invite.expiresAt) {
                 await this.invitationRepository.updateStatus(invite._id, 'Expired');
-                throw new Error('Invitation has expired');
+                const err = new Error('Invitation has expired. Please ask for a new invitation.');
+                err.status = 410;
+                throw err;
             }
 
             const user = await this.userRepository.findById(userId);
@@ -142,19 +178,55 @@ export class OrganizationService {
             const inviteEmail = String(invite.email || '').trim().toLowerCase();
 
             if (userEmail !== inviteEmail) {
-                throw new Error('Invitation email does not match logged-in user');
+                const err = new Error(
+                    `This invitation was sent to ${inviteEmail}. You are currently logged in as ${userEmail}. ` +
+                    'Please log in with that email address to accept it.'
+                );
+                err.status = 403;
+                throw err;
+            }
+
+            const orgId = invite.organizationId?._id || invite.organizationId;
+
+            // Check if already a member
+            const existingOrg = await this.organizationRepository.findById(orgId);
+            if (existingOrg) {
+                const isAlready = existingOrg.members.some(m => {
+                    const uId = (m.userId?._id || m.userId)?.toString();
+                    return uId === userId.toString();
+                });
+                if (isAlready) {
+                    await this.invitationRepository.updateStatus(invite._id, 'Accepted');
+                    return existingOrg;
+                }
             }
 
             // Add user to organization
-            const org = await this.organizationRepository.addMember(invite.organizationId._id || invite.organizationId, userId, invite.role);
-            
-            // Mark invitation accepted
+            const org = await this.organizationRepository.addMember(
+                orgId,
+                userId,
+                invite.role
+            );
+
+            // Update user's active organizationId if not set
+            if (!user.organizationId) {
+                user.organizationId = orgId;
+                if (typeof user.save === 'function') {
+                    await user.save();
+                }
+            }
+
+            // Mark invitation as accepted
             await this.invitationRepository.updateStatus(invite._id, 'Accepted');
 
-            logger.info('Invitation accepted successfully', { orgId: invite.organizationId._id || invite.organizationId, userId });
+            logger.info('Invitation accepted', {
+                orgId,
+                userId,
+                role: invite.role,
+            });
             return org;
         } catch (error) {
-            logger.error('Error in acceptInvitation', { token, userId, error: error.message });
+            logger.error('Error in acceptInvitation', { userId, error: error.message });
             throw error;
         }
     }
@@ -163,27 +235,40 @@ export class OrganizationService {
         try {
             const org = await this.organizationRepository.findById(orgId);
             if (!org) {
-                throw new Error('Organization not found');
+                const err = new Error('Organization not found');
+                err.status = 404;
+                throw err;
             }
 
-            const actorMember = org.members.find(m => m.userId._id.toString() === actorId.toString());
+            // Safe member lookup — handle both populated and un-populated userId
+            const getMemberId = (m) => (m.userId?._id || m.userId)?.toString();
+
+            const actorMember = org.members.find(m => getMemberId(m) === actorId.toString());
             if (!actorMember || !['Owner', 'Admin'].includes(actorMember.role)) {
-                throw new Error('Unauthorized');
+                const err = new Error('Unauthorized. Only Owners and Admins can remove members.');
+                err.status = 403;
+                throw err;
             }
 
-            const targetMember = org.members.find(m => m.userId._id.toString() === userId.toString());
+            const targetMember = org.members.find(m => getMemberId(m) === userId.toString());
             if (!targetMember) {
-                throw new Error('User is not a member of this organization');
+                const err = new Error('User is not a member of this organization');
+                err.status = 404;
+                throw err;
             }
 
             // Prevent removing the Owner
             if (targetMember.role === 'Owner') {
-                throw new Error('Cannot remove the organization owner');
+                const err = new Error('Cannot remove the organization owner');
+                err.status = 403;
+                throw err;
             }
 
             // Prevent Admins from removing other Admins or Owners
             if (actorMember.role === 'Admin' && ['Owner', 'Admin'].includes(targetMember.role)) {
-                throw new Error('Admins cannot remove owners or other admins');
+                const err = new Error('Admins cannot remove owners or other admins');
+                err.status = 403;
+                throw err;
             }
 
             return await this.organizationRepository.removeMember(orgId, userId);
@@ -202,24 +287,23 @@ export class OrganizationService {
                 throw err;
             }
 
+            const getMemberId = (m) => (m.userId?._id || m.userId)?.toString();
+
             const isOwner = org.ownerId && org.ownerId.toString() === actorId.toString();
             const normalizedActorRole = String(actorRole || '').toLowerCase().replace(/[-_]/g, '');
             const isSystemAdmin = normalizedActorRole === 'admin' || normalizedActorRole === 'superadmin';
 
-            const actorMember = org.members.find(m => {
-                const uId = (m.userId?._id || m.userId)?.toString();
-                return uId === actorId.toString();
-            });
-
+            const actorMember = org.members.find(m => getMemberId(m) === actorId.toString());
             const isOrgAdmin = actorMember && ['Owner', 'Admin'].includes(actorMember.role);
+
             if (!isOwner && !isOrgAdmin && !isSystemAdmin) {
-                const err = new Error('Unauthorized');
+                const err = new Error('Unauthorized. Only Owners and Admins can change member roles.');
                 err.status = 403;
                 throw err;
             }
 
             const targetMember = org.members.find(m => {
-                const uId = (m.userId?._id || m.userId)?.toString();
+                const uId = getMemberId(m);
                 const subId = m._id ? m._id.toString() : null;
                 return uId === memberOrUserId.toString() || (subId && subId === memberOrUserId.toString());
             });
@@ -230,14 +314,12 @@ export class OrganizationService {
                 throw err;
             }
 
-            // Prevent altering the Owner's role
             if (targetMember.role === 'Owner') {
                 const err = new Error('Cannot change the role of the organization owner');
                 err.status = 403;
                 throw err;
             }
 
-            // Prevent Admins from altering other Admins or Owners (unless actor is Owner or System Admin)
             if (!isOwner && !isSystemAdmin && actorMember?.role === 'Admin' && ['Owner', 'Admin'].includes(targetMember.role)) {
                 const err = new Error('Admins cannot change roles of owners or other admins');
                 err.status = 403;
@@ -256,17 +338,27 @@ export class OrganizationService {
         try {
             const org = await this.organizationRepository.findById(orgId);
             if (!org) {
-                throw new Error('Organization not found');
+                const err = new Error('Organization not found');
+                err.status = 404;
+                throw err;
             }
 
-            const actorMember = org.members.find(m => m.userId._id.toString() === actorId.toString());
-            if (!actorMember || !['Owner', 'Admin', 'Manager'].includes(actorMember.role)) {
-                throw new Error('Unauthorized');
+            // Safe lookup — handle un-populated userId
+            const getMemberId = (m) => (m.userId?._id || m.userId)?.toString();
+
+            const isOwner = org.ownerId && org.ownerId.toString() === actorId.toString();
+            const actorMember = org.members.find(m => getMemberId(m) === actorId.toString());
+            const hasAccess = isOwner || (actorMember && ['Owner', 'Admin', 'Manager'].includes(actorMember.role));
+
+            if (!hasAccess) {
+                const err = new Error('Unauthorized. Only Owners, Admins, and Managers can view pending invites.');
+                err.status = 403;
+                throw err;
             }
 
             return await this.invitationRepository.findPendingByOrgId(orgId);
         } catch (error) {
-            logger.error('Error in getPendingInvites', { orgId, error: error.message });
+            logger.error('Error in getPendingInvites', { orgId, actorId, error: error.message });
             throw error;
         }
     }

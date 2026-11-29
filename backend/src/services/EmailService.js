@@ -21,7 +21,7 @@ export class EmailService {
 
         if (!this.resend) {
             if (isDev) {
-                logger.info('Email dispatch (dev console fallback)', { to, subject });
+                logger.info('Email dispatch (dev console fallback)', { to, subject, text: text || html });
                 return { success: true, mode: 'console' };
             }
             throw new Error('Resend API key is not configured (RESEND_API_KEY is required in production)');

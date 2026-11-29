@@ -91,8 +91,8 @@ const envSchema = z.object({
   RATE_LIMIT_MAX_REQUESTS: z.string().transform(Number).default('100'),
 
   // JWT Authentication & Cryptography
-  JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters').default('global-fit-ulttra-dev-access-secret-32-chars-minimum-required!'),
-  JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET must be at least 32 characters').default('global-fit-ulttra-dev-refresh-secret-32-chars-minimum-required!'),
+  JWT_ACCESS_SECRET: z.string().transform(v => v ? v.trim() : '').transform(v => v || 'global-fit-ulttra-dev-access-secret-32-chars-minimum-required!').pipe(z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters')).default('global-fit-ulttra-dev-access-secret-32-chars-minimum-required!'),
+  JWT_REFRESH_SECRET: z.string().transform(v => v ? v.trim() : '').transform(v => v || 'global-fit-ulttra-dev-refresh-secret-32-chars-minimum-required!').pipe(z.string().min(32, 'JWT_REFRESH_SECRET must be at least 32 characters')).default('global-fit-ulttra-dev-refresh-secret-32-chars-minimum-required!'),
   JWT_ACCESS_SECRET_PREVIOUS: z.string().optional().default(''),
   JWT_REFRESH_SECRET_PREVIOUS: z.string().optional().default(''),
   JWT_EXPIRES_IN: z.string().default('15m'),

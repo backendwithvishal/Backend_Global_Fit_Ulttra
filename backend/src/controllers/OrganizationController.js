@@ -92,7 +92,7 @@ export class OrganizationController {
 
     async acceptInvite(req, res, _next) {
         try {
-            const { token } = req.body;
+            const token = req.body?.token || req.query?.token;
             const userId = req.user.userId;
 
             if (!token) {

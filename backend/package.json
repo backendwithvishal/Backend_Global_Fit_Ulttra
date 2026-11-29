@@ -19,6 +19,7 @@
     "ai:demo": "node examples/test-ai-features.js",
     "ai:integrate": "node examples/integrate-ai.js",
     "seed:admin": "node src/scripts/seedAdmin.js",
+    "totp": "node scripts/get-totp.js",
     "rag:ingest": "node scripts/ingestFinancialDocuments.js",
     "rag:download": "node scripts/downloadSampleFilings.js",
     "rag:test": "node scripts/testRAGQuery.js",
